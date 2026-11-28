@@ -199,7 +199,7 @@ async def get_all_products(
         )
         result = await db.execute(products_stmt)
         rows = result.all()
-        items = [row[0] for row in rows]
+        items = [ProductSchema.model_validate(row[0]).model_dump() | {'review_count': row[1]} for row in rows]
     else:
         products_stmt = (
             select(ProductModel, review_count_subq.label('review_count'))
@@ -210,7 +210,7 @@ async def get_all_products(
         )
         result = await db.execute(products_stmt)
         rows = result.all()
-        items = [row[0] for row in rows]
+        items = [ProductSchema.model_validate(row[0]).model_dump() | {'review_count': row[1]} for row in rows]
 
     return {
         "items": items,

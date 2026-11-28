@@ -37,7 +37,7 @@ function ProductCategoriesPage() {
                     ...p,
                     inStock: p.stock > 0,
                     category_name: foundCategory?.name || 'Категория',
-                    review_count: p.reviews?.length || 0,
+                    reviews: p.review_count || 0,
                 })));
             } catch (error) {
                 console.error('Error fetching data:', error);

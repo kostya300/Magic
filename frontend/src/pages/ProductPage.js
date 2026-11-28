@@ -26,6 +26,7 @@ function ProductPage() {
     const [product, setProduct] = useState(null);
     const [relatedProducts, setRelatedProducts] = useState([]);
     const [reviews, setReviews] = useState([]);
+    const [likedReviews, setLikedReviews] = useState({});
     const [loading, setLoading] = useState(true);
     const [cartCount, setCartCount] = useState(0);
 
@@ -55,10 +56,25 @@ function ProductPage() {
 
                 // Load reviews
                 try {
-                    const reviewsRes = await fetch(`/reviews/?product_id=${productData.id}&limit=100`);
+                    const token = localStorage.getItem("access_token");
+                    const headers = token ? { Authorization: `Bearer ${token}` } : {};
+                    
+                    const reviewsRes = await fetch(`/reviews/?product_id=${productData.id}&limit=100`, {
+                        headers
+                    });
                     const reviewsData = await reviewsRes.json();
                     const reviewsArray = Array.isArray(reviewsData) ? reviewsData : [];
                     setReviews(reviewsArray);
+                    
+                    // Инициализируем likedReviews из данных сервера
+                    const likedMap = {};
+                    reviewsArray.forEach(r => {
+                        if (r.user_liked) {
+                            likedMap[r.id] = true;
+                        }
+                    });
+                    setLikedReviews(likedMap);
+                    
                     // Update product with review count
                     setProduct(prev => ({ ...prev, reviews: reviewsArray.length }));
                 } catch (err) {
@@ -107,6 +123,34 @@ function ProductPage() {
     useEffect(() => {
         loadCartCount();
     }, []);
+
+    const reloadReviews = async () => {
+        if (!product || !product.id) return;
+        try {
+            const token = localStorage.getItem("access_token");
+            const headers = token ? { Authorization: `Bearer ${token}` } : {};
+            
+            const reviewsRes = await fetch(`/reviews/?product_id=${product.id}&limit=100`, {
+                headers
+            });
+            if (!reviewsRes.ok) return;
+            
+            const reviewsData = await reviewsRes.json();
+            const reviewsArray = Array.isArray(reviewsData) ? reviewsData : [];
+            setReviews(reviewsArray);
+            
+            // Обновляем likedReviews
+            const likedMap = {};
+            reviewsArray.forEach(r => {
+                if (r.user_liked) {
+                    likedMap[r.id] = true;
+                }
+            });
+            setLikedReviews(likedMap);
+        } catch (err) {
+            console.error('Error reloading reviews:', err);
+        }
+    };
 
     const handleAddToCart = async (quantity = 1, goToCart = false) => {
         const actualQty = quantity ?? qtyRef.current ?? 1;
@@ -193,19 +237,11 @@ function ProductPage() {
                                 />
                             </div>
 
-                            <Tabs product={product} reviewList={reviews} onReviewAdded={(newRating) => {
-                                // Перезагружаем отзывы и обновляем рейтинг
-                                fetch(`/reviews/?product_id=${product.id}&limit=100`)
-                                    .then(r => r.json())
-                                    .then(data => {
-                                        const reviewsArray = Array.isArray(data) ? data : [];
-                                        setReviews(reviewsArray);
-                                        setProduct(prev => ({ ...prev, reviews: reviewsArray.length }));
-                                        if (newRating) {
-                                            setProduct(prev => ({ ...prev, rating: newRating }));
-                                        }
-                                    })
-                                    .catch(err => console.error('Error reloading reviews:', err));
+                            <Tabs product={product} reviewList={reviews} likedReviews={likedReviews} onReviewAdded={() => {
+                                // Перезагружаем отзывы только после отправки нового отзыва
+                                // Для лайков используем onLikeUpdated
+                            }} onLikeUpdated={() => {
+                                reloadReviews();
                             }} />
 
                             {relatedProducts.length > 0 && (

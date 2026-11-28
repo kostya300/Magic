@@ -95,7 +95,7 @@ class Product(BaseModel):
     rating: Optional[float] = Field(default=0.0, description="Средний рейтинг")
     review_count: int = Field(default=0, description="Количество отзывов")
     specs: dict | None = Field(default=None, description="Характеристики товара")
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, extra='ignore')
 
 
 class ProductList(BaseModel):
@@ -218,6 +218,7 @@ class ReviewInDB(ReviewBase):
     product_id: int = Field(..., description="ID товара")
     comment_date: datetime = Field(..., description="Дата и время создания отзыва")
     is_active: bool = Field(..., description="Статус активности")
+    user_name: str | None = Field(default=None, description="Имя автора отзыва")
 class CartItemBase(BaseModel):
     product_id: int = Field(description="ID товара")
     quantity: int = Field(ge=1, description="Количество товара")

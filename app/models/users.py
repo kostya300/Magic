@@ -25,3 +25,6 @@ class User(Base):
     )
     orders: Mapped[list["Order"]] = relationship("Order", back_populates="user", cascade="all, delete-orphan")
     favorites: Mapped[list["Favorite"]] = relationship("Favorite", back_populates="user", cascade="all, delete-orphan")
+    review_likes: Mapped[list["ReviewLike"]] = relationship(
+        "ReviewLike", back_populates="user", cascade="all, delete-orphan"
+    )

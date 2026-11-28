@@ -264,3 +264,44 @@
   font-size: 14px;
   margin-bottom: 16px;
 }
+
+
+
+/*===like===*/
+.tb-review-actions {
+    display: flex;
+    justify-content: right;
+    gap: 16px;
+    margin-top: 8px;
+}
+
+.tb-like-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: #9ca3af;
+    font-size: 14px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    transition: all 0.2s;
+}
+
+.tb-like-btn:hover {
+    background: #fef2f2;
+    color: #ef4444;
+}
+
+.tb-like-btn.tb-liked {
+    color: #ef4444;
+}
+
+.tb-like-btn.tb-liked svg {
+    fill: currentColor;
+}
+
+.tb-like-count {
+    font-weight: 600;
+}

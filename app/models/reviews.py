@@ -3,6 +3,7 @@ from sqlalchemy import Column, Integer, String, Text, DateTime, Boolean, Foreign
 from sqlalchemy.orm import Mapped, mapped_column,relationship
 from sqlalchemy.sql import func
 from app.database import Base
+from app.models.review_likes import ReviewLike
 
 
 class Review(Base):
@@ -20,6 +21,8 @@ class Review(Base):
     )
     user = relationship("User", back_populates="reviews")
     product = relationship("Product", back_populates="reviews")
-
+    likes: Mapped[list["ReviewLike"]] = relationship(
+        "ReviewLike", back_populates="review", cascade="all, delete-orphan"
+    )
     def __repr__(self):
         return f"<Review(id={self.id}, user_id={self.user_id}, product_id={self.product_id}, grade={self.grade})>"

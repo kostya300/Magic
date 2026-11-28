@@ -690,6 +690,7 @@ async def reset_password(
     user.hashed_password = hash_password(new_password)
     await db.commit()
     
+    
     # Удаляем токен (одноразовый)
     del _reset_tokens[token]
     
@@ -764,9 +765,19 @@ async def delete_user(
             detail="User not found"
         )
 
-    logger.info(f"Удаление пользователя: {user.email} (запрос от {current_user.email})")
+    logger.info(f"Мягкое удаление пользователя: {user.email} (запрос от {current_user.email})")
 
-    await db.execute(delete(UserModel).where(UserModel.id == user_id))
+    # Мягкое удаление — деактивируем пользователя
+    user.is_active = False
+    
+    # Очищаем личные данные
+    user.email = f"deleted_{user.id}_{int(time.time())}@deleted.local"
+    user.hashed_password = ""
+    user.phone = None
+    user.name = None
+    user.city = None
+    
     await db.commit()
     await cache_invalidate_user(user.email)
-    return {"message": "User deleted"}
+    
+    return {"message": "User deactivated successfully"}

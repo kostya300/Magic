@@ -9,6 +9,8 @@ from app.models.users import User as UserModel
 from app.models.products import Product as ProductModel
 from app.schemas import ReviewInDB, ReviewCreate, ReviewUpdate
 from app.auth import get_current_user
+from sqlalchemy.orm import selectinload
+from app.models.review_likes import ReviewLike
 
 router = APIRouter(
     prefix="/reviews",
@@ -32,6 +34,52 @@ async def update_product_rating(db: AsyncSession, product_id: int) -> float:
     return avg_rating
 
 
+async def add_like_counts(db: AsyncSession, reviews: list, current_user: UserModel = None) -> list:
+    """Добавляет likes, dislikes и user_liked к каждому отзыву"""
+    reviews_with_likes = []
+    for r in reviews:
+        likes_count = await db.scalar(
+            select(func.count()).select_from(ReviewLike).where(
+                ReviewLike.review_id == r.id,
+                ReviewLike.is_like == True
+            )
+        )
+        dislikes_count = await db.scalar(
+            select(func.count()).select_from(ReviewLike).where(
+                ReviewLike.review_id == r.id,
+                ReviewLike.is_like == False
+            )
+        )
+        
+        # Проверяем лайкнул ли текущий пользователь
+        user_liked = False
+        if current_user:
+            user_like_result = await db.scalars(
+                select(ReviewLike).where(
+                    ReviewLike.review_id == r.id,
+                    ReviewLike.user_id == current_user.id
+                )
+            )
+            user_like = user_like_result.first()
+            user_liked = user_like.is_like if user_like else False
+        
+        review_dict = {
+            "id": r.id,
+            "user_id": r.user_id,
+            "product_id": r.product_id,
+            "comment": r.comment,
+            "comment_date": r.comment_date,
+            "grade": r.grade,
+            "is_active": r.is_active,
+            "user_name": r.user.name if r.user else None,
+            "likes": likes_count or 0,
+            "dislikes": dislikes_count or 0,
+            "user_liked": user_liked,
+        }
+        reviews_with_likes.append(review_dict)
+    return reviews_with_likes
+
+
 # 1. GET /reviews/ - получить все активные отзывы
 @router.get("/", response_model=List[ReviewInDB], status_code=status.HTTP_200_OK)
 async def get_all_reviews(
@@ -41,7 +89,8 @@ async def get_all_reviews(
         max_grade: Optional[int] = Query(None, ge=1, le=5, description="Максимальная оценка"),
         limit: int = Query(100, ge=1, le=1000, description="Количество записей"),
         offset: int = Query(0, ge=0, description="Смещение для пагинации"),
-        db: AsyncSession = Depends(get_async_db)
+        db: AsyncSession = Depends(get_async_db),
+        current_user: UserModel = Depends(get_current_user)
 ):
     """
     Возвращает список всех активных отзывов.
@@ -57,11 +106,15 @@ async def get_all_reviews(
     if max_grade:
         stmt = stmt.where(ReviewModel.grade <= max_grade)
 
-    stmt = stmt.order_by(ReviewModel.comment_date.desc()).offset(offset).limit(limit)
+    stmt = stmt.options(selectinload(ReviewModel.user)).order_by(ReviewModel.comment_date.desc()).offset(offset).limit(limit)
 
-    result = await db.scalars(stmt)
-    reviews = result.all()
-    return reviews
+    result = await db.execute(stmt)
+    reviews = result.scalars().all()
+    
+    # Добавляем имена и лайки
+    reviews_with_likes = await add_like_counts(db, reviews, current_user)
+    
+    return reviews_with_likes
 
 # 2. GET /products/{product_id}/reviews/ - получить отзывы о конкретном товаре
 @router.get("/products/{product_id}/reviews/", response_model=List[ReviewInDB], status_code=status.HTTP_200_OK)
@@ -69,7 +122,8 @@ async def get_product_reviews(
         product_id: int,
         limit: int = Query(100, ge=1, le=1000, description="Количество записей"),
         offset: int = Query(0, ge=0, description="Смещение для пагинации"),
-        db: AsyncSession = Depends(get_async_db)
+        db: AsyncSession = Depends(get_async_db),
+        current_user: UserModel = Depends(get_current_user)
 ):
     """
     Возвращает список активных отзывов для указанного товара.
@@ -91,10 +145,15 @@ async def get_product_reviews(
             ReviewModel.product_id == product_id,
             ReviewModel.is_active == True
         )
-    ).order_by(ReviewModel.comment_date.desc()).offset(offset).limit(limit)
-    result = await db.scalars(stmt)
-    reviews = result.all()
-    return reviews
+    ).options(selectinload(ReviewModel.user)).order_by(ReviewModel.comment_date.desc()).offset(offset).limit(limit)
+    
+    result = await db.execute(stmt)
+    reviews = result.scalars().all()
+    
+    # Добавляем имена и лайки
+    reviews_with_likes = await add_like_counts(db, reviews, current_user)
+    
+    return reviews_with_likes
 
 
 # 3. POST /reviews/ - создать отзыв
@@ -164,6 +223,7 @@ async def create_review(
         "comment_date": db_review.comment_date,
         "grade": db_review.grade,
         "is_active": db_review.is_active,
+        "user_name": current_user.name,
         "rating": new_rating,
     }
 
@@ -213,3 +273,104 @@ async def delete_review(
     await update_product_rating(db, product_id)
     await db.commit()
     return {"message": "Review deleted"}
+
+#like-Dislike
+
+@router.post("/{review_id}/like")
+async def toggle_like(review_id: int, db: AsyncSession = Depends(get_async_db),current_user: UserModel = Depends(get_current_user)):
+    """
+    Лайк/дизлайк отзыва.
+    Если уже был лайк — убирает его (toggle).
+    Если был дизлайк — меняет на лайк и наоборот.
+    """
+    # 1. Проверяем существование отзыва
+    review = await db.get(ReviewModel, review_id)
+    if not review:
+        raise HTTPException(status_code=404, detail="Review not found")
+    
+    # 2. Ищем текущий лайк этого пользователя
+    result = await db.scalars(
+        select(ReviewLike).where(
+            ReviewLike.review_id == review_id,
+            ReviewLike.user_id == current_user.id
+        )
+    )
+    existing_like = result.first()
+    
+    # 3. Если лайка нет — создаём лайк
+    if not existing_like:
+        new_like = ReviewLike(
+            review_id=review_id,
+            user_id=current_user.id,
+            is_like=True
+        )
+        db.add(new_like)
+        await db.flush()
+    # 4. Если был лайк — убираем его
+    elif existing_like.is_like:
+        await db.delete(existing_like)
+        await db.flush()
+    # 5. Если был дизлайк — меняем на лайк
+    else:
+        existing_like.is_like = True
+        await db.flush()
+    
+    # 6. Считаем лайки и дизлайки
+    likes_count = await db.scalar(
+        select(func.count()).select_from(ReviewLike).where(
+            ReviewLike.review_id == review_id,
+            ReviewLike.is_like == True
+        )
+    )
+    dislikes_count = await db.scalar(
+        select(func.count()).select_from(ReviewLike).where(
+            ReviewLike.review_id == review_id,
+            ReviewLike.is_like == False
+        )
+    )
+    
+    return {
+        "likes": likes_count or 0,
+        "dislikes": dislikes_count or 0,
+        "user_liked": existing_like.is_like if existing_like else True,
+        "user_disliked": not (existing_like.is_like if existing_like else True)
+    }
+
+
+@router.get("/{review_id}/like-stats")
+async def get_like_stats(
+        review_id: int,
+        db: AsyncSession = Depends(get_async_db),
+        current_user: UserModel = Depends(get_current_user)
+):
+    """Получает статистику лайков и статус текущего пользователя"""
+
+    # Считаем лайки и дизлайки
+    likes_result = await db.scalar(
+        select(func.count()).select_from(ReviewLike).where(
+            ReviewLike.review_id == review_id,
+            ReviewLike.is_like == True
+        )
+    )
+    dislikes_result = await db.scalar(
+        select(func.count()).select_from(ReviewLike).where(
+            ReviewLike.review_id == review_id,
+            ReviewLike.is_like == False
+        )
+    )
+
+    # Проверяем лайкнул ли текущий пользователь
+    user_like_result = await db.scalars(
+        select(ReviewLike).where(
+            ReviewLike.review_id == review_id,
+            ReviewLike.user_id == current_user.id
+        )
+    )
+    user_like = user_like_result.first()
+
+    return {
+        "likes": likes_result or 0,
+        "dislikes": dislikes_result or 0,
+        "user_liked": user_like.is_like if user_like else False,
+        "user_disliked": not user_like.is_like if user_like else False
+    }

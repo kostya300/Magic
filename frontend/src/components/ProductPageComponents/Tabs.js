@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { ThumbsUp } from "lucide-react";
 import '../../styles/components/productPage/Tabs.css';
 
 function Stars({ rating, size = 13, interactive = false, onRate }) {
@@ -23,7 +22,7 @@ function Stars({ rating, size = 13, interactive = false, onRate }) {
   );
 }
 
-export default function Tabs({ product, reviewList = [], onReviewAdded }) {
+export default function Tabs({ product, reviewList = [], likedReviews = {}, onReviewAdded }) {
   const [activeTab, setActiveTab] = useState("desc");
   const [grade, setGrade] = useState(0);
   const [comment, setComment] = useState("");
@@ -33,6 +32,28 @@ export default function Tabs({ product, reviewList = [], onReviewAdded }) {
 
   const handleRate = (value) => {
     setGrade(value);
+  };
+
+  const handleToggleLike = async (reviewId) => {
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      window.location.href = "/login";
+      return;
+    }
+
+    try {
+      const res = await fetch(`/reviews/${reviewId}/like`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      if (res.ok) {
+        // Перезагружаем отзывы
+        onReviewAdded();
+      }
+    } catch (err) {
+      console.error("Like error:", err);
+    }
   };
 
   const handleSubmit = async () => {
@@ -187,13 +208,25 @@ export default function Tabs({ product, reviewList = [], onReviewAdded }) {
                   <div className="tb-review-header">
                     <div>
                       <p className="tb-review-author">
-                        {r.user_id || "Пользователь"}
+                        {r.user_name || r.user_id || "Пользователь"}
                       </p>
                       <p className="tb-review-date">{formatDate(r.comment_date)}</p>
                     </div>
                     <Stars rating={r.grade} size={13} />
                   </div>
+
                   <p className="tb-review-text">{r.comment}</p>
+                    <div className="tb-review-actions">
+                    <button
+                      className={`tb-like-btn ${likedReviews[r.id] ? 'tb-liked' : ''}`}
+                      onClick={() => handleToggleLike(r.id)}
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={likedReviews[r.id] ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                      </svg>
+                      <span className="tb-like-count">{r.likes || 0}</span>
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
