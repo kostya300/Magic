@@ -22,7 +22,7 @@ function Stars({ rating, size = 13, interactive = false, onRate }) {
   );
 }
 
-export default function Tabs({ product, reviewList = [], likedReviews = {}, onReviewAdded }) {
+export default function Tabs({ product, reviewList = [], likedReviews = {}, onReviewAdded, onLikeUpdated }) {
   const [activeTab, setActiveTab] = useState("desc");
   const [grade, setGrade] = useState(0);
   const [comment, setComment] = useState("");
@@ -47,9 +47,14 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
         headers: { Authorization: `Bearer ${token}` }
       });
 
+      console.log('Like response status:', res.status);
       if (res.ok) {
         // Перезагружаем отзывы
-        onReviewAdded();
+        if (onLikeUpdated) {
+          onLikeUpdated();
+        } else if (onReviewAdded) {
+          onReviewAdded();
+        }
       }
     } catch (err) {
       console.error("Like error:", err);

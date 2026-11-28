@@ -61,6 +61,7 @@ async def add_like_counts(db: AsyncSession, reviews: list, current_user: UserMod
                 )
             )
             user_like = user_like_result.first()
+            print(f'DEBUG add_like_counts: review_id={r.id}, user_id={current_user.id}, user_like={user_like}, is_like={user_like.is_like if user_like else None}')
             user_liked = user_like.is_like if user_like else False
         
         review_dict = {
@@ -81,7 +82,7 @@ async def add_like_counts(db: AsyncSession, reviews: list, current_user: UserMod
 
 
 # 1. GET /reviews/ - получить все активные отзывы
-@router.get("/", response_model=List[ReviewInDB], status_code=status.HTTP_200_OK)
+@router.get("/", status_code=status.HTTP_200_OK)
 async def get_all_reviews(
         product_id: Optional[int] = Query(None, description="Фильтр по ID товара"),
         user_id: Optional[int] = Query(None, description="Фильтр по ID пользователя"),
@@ -117,7 +118,7 @@ async def get_all_reviews(
     return reviews_with_likes
 
 # 2. GET /products/{product_id}/reviews/ - получить отзывы о конкретном товаре
-@router.get("/products/{product_id}/reviews/", response_model=List[ReviewInDB], status_code=status.HTTP_200_OK)
+@router.get("/products/{product_id}/reviews/", status_code=status.HTTP_200_OK)
 async def get_product_reviews(
         product_id: int,
         limit: int = Query(100, ge=1, le=1000, description="Количество записей"),
@@ -315,7 +316,10 @@ async def toggle_like(review_id: int, db: AsyncSession = Depends(get_async_db),c
         existing_like.is_like = True
         await db.flush()
     
-    # 6. Считаем лайки и дизлайки
+    # 6. Коммитим изменения
+    await db.commit()
+    
+    # 7. Считаем лайки и дизлайки
     likes_count = await db.scalar(
         select(func.count()).select_from(ReviewLike).where(
             ReviewLike.review_id == review_id,

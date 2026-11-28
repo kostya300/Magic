@@ -136,7 +136,10 @@ function ProductPage() {
             if (!reviewsRes.ok) return;
             
             const reviewsData = await reviewsRes.json();
+            console.log('reloadReviews: raw reviewsData:', JSON.stringify(reviewsData, null, 2));
             const reviewsArray = Array.isArray(reviewsData) ? reviewsData : [];
+            console.log('reloadReviews: first review:', reviewsArray[0]);
+            console.log('reloadReviews: user_liked field:', reviewsArray[0]?.user_liked);
             setReviews(reviewsArray);
             
             // Обновляем likedReviews
@@ -146,6 +149,7 @@ function ProductPage() {
                     likedMap[r.id] = true;
                 }
             });
+            console.log('reloadReviews: likedMap:', likedMap);
             setLikedReviews(likedMap);
         } catch (err) {
             console.error('Error reloading reviews:', err);
