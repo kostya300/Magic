@@ -22,13 +22,19 @@ function Stars({ rating, size = 13, interactive = false, onRate }) {
   );
 }
 
-export default function Tabs({ product, reviewList = [], likedReviews = {}, onReviewAdded, onLikeUpdated }) {
+export default function Tabs({ product, reviewList = [], likedReviews = {}, onReviewAdded, onLikeUpdated, setReviews }) {
   const [activeTab, setActiveTab] = useState("desc");
   const [grade, setGrade] = useState(0);
   const [comment, setComment] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  
+  // Состояния для редактирования
+  const [editingReviewId, setEditingReviewId] = useState(null);
+  const [editComment, setEditComment] = useState("");
+  const [editGrade, setEditGrade] = useState(0);
+  const [editingSubmitting, setEditingSubmitting] = useState(false);
 
   const handleRate = (value) => {
     setGrade(value);
@@ -100,6 +106,17 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
         setComment("");
         setSubmitSuccess(true);
         setTimeout(() => setSubmitSuccess(false), 3000);
+        
+        // Добавляем новый отзыв в список мгновенно
+        const formattedReview = {
+          ...newReview,
+          likes: 0,
+          dislikes: 0,
+          user_liked: false,
+        };
+        setReviews(prev => [formattedReview, ...prev]);
+        
+        // Обновляем счётчик отзывов на продукте
         if (onReviewAdded) onReviewAdded(newReview.rating);
       } else {
         const data = await res.json();
@@ -110,6 +127,74 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
       console.error(err);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // --- Редактирование отзыва ---
+  const startEditing = (review) => {
+    setEditingReviewId(review.id);
+    setEditComment(review.comment || "");
+    setEditGrade(review.grade);
+  };
+
+  const cancelEditing = () => {
+    setEditingReviewId(null);
+    setEditComment("");
+    setEditGrade(0);
+  };
+
+  const handleSaveEdit = async (reviewId) => {
+    if (editGrade === 0) {
+      setSubmitError("Поставьте оценку");
+      return;
+    }
+    if (!editComment.trim()) {
+      setSubmitError("Напишите отзыв");
+      return;
+    }
+
+    const token = localStorage.getItem("access_token");
+    if (!token) {
+      window.location.href = "/login";
+      return;
+    }
+
+    setEditingSubmitting(true);
+    setSubmitError("");
+
+    try {
+      const res = await fetch(`/reviews/${reviewId}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          comment: editComment.trim(),
+          grade: editGrade,
+        }),
+      });
+
+      if (res.ok) {
+        const updated = await res.json();
+        // Обновляем отзыв в списке
+        setReviews(prev =>
+          prev.map(r =>
+            r.id === reviewId
+              ? { ...r, comment: updated.comment, grade: updated.grade }
+              : r
+          )
+        );
+        cancelEditing();
+      } else {
+        const data = await res.json();
+        setSubmitError(data.detail || "Ошибка при сохранении");
+      }
+    } catch (err) {
+      setSubmitError("Не удалось сохранить");
+      console.error(err);
+    } finally {
+      setEditingSubmitting(false);
     }
   };
 
@@ -208,32 +293,84 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
           {/* Reviews list */}
           {reviewList.length > 0 ? (
             <div className="tb-reviews-list">
-              {reviewList.map((r) => (
-                <div key={r.id} className="tb-review-card">
-                  <div className="tb-review-header">
-                    <div>
-                      <p className="tb-review-author">
-                        {r.user_name || r.user_id || "Пользователь"}
-                      </p>
-                      <p className="tb-review-date">{formatDate(r.comment_date)}</p>
-                    </div>
-                    <Stars rating={r.grade} size={13} />
-                  </div>
+              {reviewList.map((r) => {
+                const isEditing = editingReviewId === r.id;
 
-                  <p className="tb-review-text">{r.comment}</p>
+                return (
+                  <div key={r.id} className="tb-review-card">
+                    <div className="tb-review-header">
+                      <div>
+                        <p className="tb-review-author">
+                          {r.user_name || r.user_id || "Пользователь"}
+                        </p>
+                        <p className="tb-review-date">{formatDate(r.comment_date)}</p>
+                      </div>
+                      <Stars rating={r.grade} size={13} />
+                    </div>
+
+                    {isEditing ? (
+                      <div>
+                        <textarea
+                          className="tb-review-form-textarea"
+                          value={editComment}
+                          onChange={(e) => setEditComment(e.target.value)}
+                          rows={4}
+                          style={{ width: "100%", marginBottom: "8px", padding: "8px" }}
+                        />
+                        <div style={{ marginBottom: "8px" }}>
+                          <label style={{ marginRight: "8px" }}>Оценка:</label>
+                          <Stars
+                            rating={editGrade}
+                            interactive
+                            onRate={setEditGrade}
+                            size={20}
+                          />
+                        </div>
+                        <button
+                          onClick={() => handleSaveEdit(r.id)}
+                          disabled={editingSubmitting}
+                          style={{ marginRight: "8px", padding: "4px 12px" }}
+                        >
+                          {editingSubmitting ? "Сохранение..." : "Сохранить"}
+                        </button>
+                        <button
+                          onClick={cancelEditing}
+                          style={{ padding: "4px 12px" }}
+                        >
+                          Отмена
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="tb-review-text">{r.comment}</p>
+                    )}
+
                     <div className="tb-review-actions">
-                    <button
-                      className={`tb-like-btn ${likedReviews[r.id] ? 'tb-liked' : ''}`}
-                      onClick={() => handleToggleLike(r.id)}
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={likedReviews[r.id] ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
-                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
-                      </svg>
-                      <span className="tb-like-count">{r.likes || 0}</span>
-                    </button>
+                      <button
+                        className={`tb-like-btn ${likedReviews[r.id] ? 'tb-liked' : ''}`}
+                        onClick={() => handleToggleLike(r.id)}
+                      >
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill={likedReviews[r.id] ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2">
+                          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                        </svg>
+                        <span className="tb-like-count">{r.likes || 0}</span>
+                      </button>
+                      
+                      {/* Кнопка редактирования — только для автора */}
+                      {r.is_owner === true && (
+                        <span style={{ marginLeft: "12px", fontSize: "12px", color: "#888" }}>
+                          <button
+                            onClick={() => startEditing(r)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#888', padding: '0', fontSize: '12px' }}
+                            title="Редактировать отзыв"
+                          >
+                            ред.
+                          </button>
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <div className="tb-empty">

@@ -246,7 +246,7 @@ function ProductPage() {
                                 // Для лайков используем onLikeUpdated
                             }} onLikeUpdated={() => {
                                 reloadReviews();
-                            }} />
+                            }} setReviews={setReviews} />
 
                             {relatedProducts.length > 0 && (
                                 <RelatedProducts

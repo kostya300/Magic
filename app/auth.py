@@ -18,6 +18,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = 30
 REFRESH_TOKEN_EXPIRE_DAYS = 7
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="users/token")
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl="users/token", auto_error=False)
 def hash_password(password: str) -> str:
     """
     Преобразует пароль в хеш с использованием bcrypt.
@@ -47,6 +48,7 @@ def create_refresh_token(data: dict):
     expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
 async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_async_db)):
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -101,3 +103,40 @@ async def get_current_seller(current_user: UserModel = Depends(get_current_user)
     if current_user.role not in ("seller", "admin"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only sellers or admins can perform this action")
     return current_user
+
+
+
+async def get_optional_current_user(
+    db: AsyncSession = Depends(get_async_db),
+    token: str | None = Depends(oauth2_scheme_optional)
+):
+    """
+    Возвращает текущего пользователя если есть токен,
+    или None если пользователь не авторизован.
+    Не кидает 401 ошибку.
+    """
+    if not token:
+        return None
+
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        email: str = payload.get("sub")
+        if email is None:
+            return None
+    except jwt.PyJWTError:
+        return None
+
+    # Пробуем из кэша
+    cached = await cache_get_user(email)
+    if cached:
+        return cached
+
+    # Из БД
+    result = await db.scalars(
+        select(UserModel).where(UserModel.email == email, UserModel.is_active == True)
+    )
+    user = result.first()
+    if user is None:
+        return None
+
+    return user

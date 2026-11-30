@@ -9,6 +9,8 @@ from app.models.users import User as UserModel
 from app.models.products import Product as ProductModel
 from app.schemas import ReviewInDB, ReviewCreate, ReviewUpdate
 from app.auth import get_current_user
+from app.auth import get_optional_current_user
+
 from sqlalchemy.orm import selectinload
 from app.models.review_likes import ReviewLike
 
@@ -76,6 +78,7 @@ async def add_like_counts(db: AsyncSession, reviews: list, current_user: UserMod
             "likes": likes_count or 0,
             "dislikes": dislikes_count or 0,
             "user_liked": user_liked,
+            "is_owner": current_user.id == r.user_id if current_user else False,
         }
         reviews_with_likes.append(review_dict)
     return reviews_with_likes
@@ -91,7 +94,7 @@ async def get_all_reviews(
         limit: int = Query(100, ge=1, le=1000, description="Количество записей"),
         offset: int = Query(0, ge=0, description="Смещение для пагинации"),
         db: AsyncSession = Depends(get_async_db),
-        current_user: UserModel = Depends(get_current_user)
+        current_user: UserModel | None = Depends(get_optional_current_user)
 ):
     """
     Возвращает список всех активных отзывов.
@@ -124,7 +127,7 @@ async def get_product_reviews(
         limit: int = Query(100, ge=1, le=1000, description="Количество записей"),
         offset: int = Query(0, ge=0, description="Смещение для пагинации"),
         db: AsyncSession = Depends(get_async_db),
-        current_user: UserModel = Depends(get_current_user)
+        current_user: UserModel | None = Depends(get_optional_current_user)
 ):
     """
     Возвращает список активных отзывов для указанного товара.
@@ -275,6 +278,77 @@ async def delete_review(
     await db.commit()
     return {"message": "Review deleted"}
 
+# 5. PUT /reviews/{review_id} - обновление отзыва пользователем
+@router.put("/{review_id}", response_model=ReviewInDB, status_code=status.HTTP_200_OK)
+async def update_review(
+        review_id: int,
+        review_update: ReviewUpdate,
+        db: AsyncSession = Depends(get_async_db),
+        current_user: UserModel = Depends(get_current_user)
+):
+    """
+    Обновляет существующий отзыв.
+    Только автор отзыва может его редактировать.
+    Ограничение по времени: 30 минут с момента создания.
+    """
+    import datetime as dt
+
+    # 1. Получаем отзыв
+    review = await db.get(ReviewModel, review_id)
+    if not review:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Review not found"
+        )
+
+    # 2. Проверка: это автор отзыва?
+    if review.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the author can update their review"
+        )
+
+    # 3. Проверка: не вышло ли 30 минут?
+    time_diff = dt.datetime.now() - review.comment_date
+    if time_diff.total_seconds() > 1800:  # 30 минут
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only edit your review within 30 minutes of creation"
+        )
+
+    # 4. Soft-delete: если отзыв неактивен — нельзя редактировать
+    if not review.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot update an inactive review"
+        )
+
+    # 5. Обновляем поля (только что прислали)
+    if review_update.comment is not None:
+        review.comment = review_update.comment
+    if review_update.grade is not None:
+        review.grade = review_update.grade
+
+    # 6. Сохраняем
+    await db.flush()
+
+    # 7. Пересчитываем рейтинг товара
+    await update_product_rating(db, review.product_id)
+    await db.commit()
+
+    # 8. Возвращаем обновлённый отзыв
+    return {
+        "id": review.id,
+        "user_id": review.user_id,
+        "product_id": review.product_id,
+        "comment": review.comment,
+        "comment_date": review.comment_date,
+        "grade": review.grade,
+        "is_active": review.is_active,
+        "user_name": current_user.name,
+    }
+
+
 #like-Dislike
 
 @router.post("/{review_id}/like")
@@ -345,7 +419,7 @@ async def toggle_like(review_id: int, db: AsyncSession = Depends(get_async_db),c
 async def get_like_stats(
         review_id: int,
         db: AsyncSession = Depends(get_async_db),
-        current_user: UserModel = Depends(get_current_user)
+        current_user: UserModel | None = Depends(get_optional_current_user)
 ):
     """Получает статистику лайков и статус текущего пользователя"""
 
