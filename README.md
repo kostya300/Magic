@@ -115,4 +115,13 @@ FASTAPI/
 - **CORS**: разрешены только `localhost:3000`
 - **CSP**: `default-src 'self'`, `script-src 'self'`
 - **Брутфорс-атаки**: 5 попыток → блокировка на 5 минут (429)
-- **IDOR**: проверка `seller_id` при изменении товаров
+- **Broken Access Control Owasp TOP 10-A01**: Нашёл Уязвимость 
+- Исправление
+DELETE /{user_id}
+Добавлена проверка: current_user.id != user_id and current_user.role != "admin" → 403
+GET /email/{email}
+Добавлена проверка: пользователь может посмотреть только свой профиль по email
+PUT /categories/{category_id}
+Только admin может обновлять категории
+DELETE /categories/{category_id}
+Только admin может удалять категории
