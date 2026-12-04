@@ -8,6 +8,7 @@ from app.models.categories import Category as CategoryModel
 from app.schemas import Category as CategorySchema, CategoryCreate
 from app.db_depends import get_db
 from app.auth import get_current_user, get_current_seller
+from fastapi import HTTPException
 from app.models.users import User as UserModel
 
 # Создаём маршрутизатор с префиксом и тегом
@@ -34,8 +35,13 @@ async def create_category(
     current_user: UserModel = Depends(get_current_seller)
 ):
     """
-    Создаёт новую категорию (только для seller и admin).
+    Создаёт новую категорию (только для admin).
     """
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admin can create categories"
+        )
     if category.parent_id is not None:
         stmt = select(CategoryModel).where(CategoryModel.id == category.parent_id,
                                            CategoryModel.is_active == True)
@@ -58,8 +64,13 @@ async def update_category(
     current_user: UserModel = Depends(get_current_seller)
 ):
     """
-    Обновляет категорию по её ID (только для seller и admin).
+    Обновляет категорию по её ID (только для admin).
     """
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admin can update categories"
+        )
     stmt = select(CategoryModel).where(CategoryModel.id == category_id,
                                        CategoryModel.is_active == True)
     result = await db.scalars(stmt)
@@ -91,8 +102,13 @@ async def delete_category(
     current_user: UserModel = Depends(get_current_seller)
 ):
     """
-    Удаляет категорию по её ID.устанавливая is_active=False (только для seller и admin).
+    Удаляет категорию по её ID.устанавливая is_active=False (только для admin).
     """
+    if current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only admin can delete categories"
+        )
     stmt = select(CategoryModel).where(CategoryModel.id == category_id , CategoryModel.is_active == True)
     result = await db.scalars(stmt)
     db_category = result.first()

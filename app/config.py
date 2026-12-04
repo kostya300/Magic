@@ -21,3 +21,6 @@ SESSIONMIDDLEWARE = os.getenv("SESSIONMIDDLEWARE", "django.middleware.security.S
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
 GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "http://localhost:8000/users/google/callback")
+
+# app/config.py
+RESET_TOKENS_REDIS_KEY = "reset_tokens"

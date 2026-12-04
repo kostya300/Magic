@@ -1,5 +1,6 @@
 
 
+import json
 import jwt
 import time
 from collections import defaultdict
@@ -31,7 +32,7 @@ from app.auth import (
     get_current_user,
     get_current_seller,
 )
-from app.cache import cache_invalidate_user
+from app.cache import cache_invalidate_user, get_redis_client
 from loguru import logger
 
 # Защита от брутфорса: email -> список timestamp неудачных попыток
@@ -46,6 +47,9 @@ RESET_REQUEST_COOLDOWN = 60  # 60 секунд между запросами н�
 # Хранилище токенов сброса пароля: token -> {email, expires}
 _reset_tokens: dict[str, dict] = {}
 RESET_TOKEN_EXPIRY = timedelta(hours=1)
+
+# Максимальное количество записей в трекерах (защита от DoS)
+MAX_TRACKED_EMAILS = 10000
 
 # Google OAuth
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -268,11 +272,17 @@ async def get_users(db: AsyncSession = Depends(get_async_db),
 @router.get("/email/{email}", response_model=UserSchema)
 async def get_user_by_email(email: str, db: AsyncSession = Depends(get_async_db),
                             current_user: UserModel = Depends(get_current_user)):
-    """Только для авторизованных пользователей"""
+    """Пользователь может посмотреть только свой профиль по email. Admin — любого."""
     result = await db.execute(select(UserModel).where(UserModel.email == email))
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    
+    if current_user.id != user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only view your own profile"
+        )
     return user
 
 
@@ -350,6 +360,22 @@ def _cleanup_old_attempts(identifier: str, current_time: float):
         del _brute_force_tracker[identifier]
 
 
+def _cleanup_old_reset_requests(current_time: float):
+    """Удаляет старые записи из _reset_request_tracker."""
+    expired = [e for e, t in _reset_request_tracker.items() if current_time - t >= RESET_REQUEST_COOLDOWN]
+    for e in expired:
+        del _reset_request_tracker[e]
+
+
+def _enforce_max_tracked_emails():
+    """Ограничивает размер _brute_force_tracker для защиты от DoS."""
+    if len(_brute_force_tracker) > MAX_TRACKED_EMAILS:
+        # Удаляем самые старые записи
+        oldest = sorted(_brute_force_tracker.keys(), key=lambda e: _brute_force_tracker[e][-1] if _brute_force_tracker[e] else 0)[:MAX_TRACKED_EMAILS // 2]
+        for e in oldest:
+            del _brute_force_tracker[e]
+
+
 @router.post("/token")
 async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -385,6 +411,12 @@ async def login(
 
     # Очищаем старые попытки
     _cleanup_old_attempts(identifier, current_time)
+    
+    # Ограничиваем размер трекера (защита от DoS)
+    _enforce_max_tracked_emails()
+    
+    # Очищаем старые запросы на сброс
+    _cleanup_old_reset_requests(current_time)
 
     # Проверяем, заблокирован ли
     if identifier in _brute_force_tracker and len(_brute_force_tracker[identifier]) >= MAX_FAILED_ATTEMPTS:
@@ -611,11 +643,17 @@ async def forgot_password(
     # Генерируем безопасный токен
     reset_token = secrets.token_urlsafe(32)
     
-    # Сохраняем токен с истечением
-    _reset_tokens[reset_token] = {
+    # Сохраняем токен в Redis с TTL
+    token_data = {
         "email": email,
-        "expires": datetime.utcnow() + RESET_TOKEN_EXPIRY
+        "expires": datetime.utcnow().isoformat()
     }
+    r = await get_redis_client()
+    await r.setex(
+        f"reset:{reset_token}",
+        int(RESET_TOKEN_EXPIRY.total_seconds()),
+        json.dumps(token_data)
+    )
     
     # Обновляем timestamp запроса
     _reset_request_tracker[email] = current_time
@@ -651,19 +689,22 @@ async def reset_password(
     """
     token = request_data.token
     
-    # Проверяем существование токена
-    if token not in _reset_tokens:
+    # Проверяем существование токена в Redis
+    r = await get_redis_client()
+    token_json = await r.get(f"reset:{token}")
+    if not token_json:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Недействительный токен. Запросите новый"
         )
     
-    token_data = _reset_tokens[token]
+    token_data = json.loads(token_json)
     
     # Проверяем срок действия токена
-    if datetime.utcnow() > token_data["expires"]:
+    expires = datetime.fromisoformat(token_data["expires"])
+    if datetime.utcnow() > expires:
         # Удаляем просроченный токен
-        del _reset_tokens[token]
+        await r.delete(f"reset:{token}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Токен истёк. Запросите новый"
@@ -690,9 +731,8 @@ async def reset_password(
     user.hashed_password = hash_password(new_password)
     await db.commit()
     
-    
     # Удаляем токен (одноразовый)
-    del _reset_tokens[token]
+    await r.delete(f"reset:{token}")
     
     # Очищаем cooldown
     if email in _reset_request_tracker:
@@ -763,6 +803,13 @@ async def delete_user(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found"
+        )
+
+    # Только admin или сам пользователь может удалить аккаунт
+    if current_user.id != user.id and current_user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only delete your own account"
         )
 
     logger.info(f"Мягкое удаление пользователя: {user.email} (запрос от {current_user.email})")
