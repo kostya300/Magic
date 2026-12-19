@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import '../../styles/components/productPage/Tabs.css';
+import ReviewReply from '../ReviewReply/ReviewReply';
 
 function Stars({ rating, size = 13, interactive = false, onRate }) {
   const [hovered, setHovered] = useState(0);
@@ -29,12 +30,19 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [replyComment, setReplyComment] = useState("");
+  const [replySubmitting, setReplySubmitting] = useState(false);
+  const [replyError, setReplyError] = useState("");
   
   // Состояния для редактирования
   const [editingReviewId, setEditingReviewId] = useState(null);
   const [editComment, setEditComment] = useState("");
   const [editGrade, setEditGrade] = useState(0);
   const [editingSubmitting, setEditingSubmitting] = useState(false);
+  
+  // Хранилище ответов: { reviewId: [replies] }
+  const [repliesMap, setRepliesMap] = useState({});
 
   const handleRate = (value) => {
     setGrade(value);
@@ -197,6 +205,42 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
       setEditingSubmitting(false);
     }
   };
+
+  // --- Ответы на комментарии ---
+  const loadReplies = async (reviewId) => {
+    if (repliesMap[reviewId]) return; // Уже загружены
+    
+    const token = localStorage.getItem("access_token");
+    try {
+      const res = await fetch(`/reviews/${reviewId}/replies`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (res.ok) {
+        const replies = await res.json();
+        setRepliesMap(prev => ({ ...prev, [reviewId]: replies }));
+      }
+    } catch (err) {
+      console.error("Error loading replies:", err);
+    }
+  };
+
+  const handleReplyAdded = (reviewId, newReply) => {
+    if (newReply && newReply._replies) {
+      // Это обновление списка ответов (после редактирования/удаления)
+      setRepliesMap(prev => ({ ...prev, [reviewId]: newReply._replies }));
+    } else if (newReply) {
+      // Это новый ответ
+      setRepliesMap(prev => ({
+        ...prev,
+        [reviewId]: [...(prev[reviewId] || []), newReply]
+      }));
+    }
+  };
+  
+  // Загружаем ответы для всех отзывов при монтировании
+  useEffect(() => {
+    reviewList.forEach(r => loadReplies(r.id));
+  }, [reviewList.length]);
 
   const formatDate = (dateStr) => {
     if (!dateStr) return "";
@@ -368,6 +412,14 @@ export default function Tabs({ product, reviewList = [], likedReviews = {}, onRe
                         </span>
                       )}
                     </div>
+                    
+                    {/* Ответы на комментарий */}
+                    <ReviewReply
+                      reviewId={r.id}
+                      replies={repliesMap[r.id] || []}
+                      onReplyAdded={(newReply) => handleReplyAdded(r.id, newReply)}
+                      currentUserId={null}
+                    />
                   </div>
                 );
               })}

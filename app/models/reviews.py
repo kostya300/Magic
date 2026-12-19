@@ -24,5 +24,8 @@ class Review(Base):
     likes: Mapped[list["ReviewLike"]] = relationship(
         "ReviewLike", back_populates="review", cascade="all, delete-orphan"
     )
+    replies: Mapped[list["ReviewReply"]] = relationship(
+        "ReviewReply", back_populates="review", cascade="all, delete-orphan"
+    )
     def __repr__(self):
         return f"<Review(id={self.id}, user_id={self.user_id}, product_id={self.product_id}, grade={self.grade})>"

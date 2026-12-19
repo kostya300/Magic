@@ -115,7 +115,6 @@ FASTAPI/
 - **CORS**: разрешены только `localhost:3000`
 - **CSP**: `default-src 'self'`, `script-src 'self'`
 - **Брутфорс-атаки**: 5 попыток → блокировка на 5 минут (429)
-- **Broken Access Control Owasp TOP 10-A01**: Нашёл Уязвимость 
 - Исправление
 DELETE /{user_id}
 Добавлена проверка: current_user.id != user_id and current_user.role != "admin" → 403

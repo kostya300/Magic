@@ -219,6 +219,43 @@ class ReviewInDB(ReviewBase):
     comment_date: datetime = Field(..., description="Дата и время создания отзыва")
     is_active: bool = Field(..., description="Статус активности")
     user_name: str | None = Field(default=None, description="Имя автора отзыва")
+
+
+class ReviewReplyBase(BaseModel):
+    """
+    Базовая схема ответа на отзыв.
+    """
+    comment: str = Field(
+        ...,
+        min_length=1,
+        max_length=1000,
+        description="Текст ответа"
+    )
+
+
+class ReviewReplyCreate(ReviewReplyBase):
+    """
+    Схема для создания ответа на отзыв.
+    """
+    review_id: int | None = Field(
+        None,
+        description="ID отзыва, на который отвечают (опционально, сверяется с путем)"
+    )
+
+
+class ReviewReplyInDB(ReviewReplyBase):
+    """
+    Схема для отображения ответа из базы данных.
+    """
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int = Field(..., description="Уникальный идентификатор ответа")
+    review_id: int = Field(..., description="ID родительского отзыва")
+    user_id: int = Field(..., description="ID автора ответа")
+    comment_date: datetime = Field(..., description="Дата и время создания ответа")
+    is_active: bool = Field(..., description="Статус активности")
+    user_name: str | None = Field(default=None, description="Имя автора ответа")
+
 class CartItemBase(BaseModel):
     product_id: int = Field(description="ID товара")
     quantity: int = Field(ge=1, description="Количество товара")

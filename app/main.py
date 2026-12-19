@@ -1,7 +1,7 @@
 from celery import Celery
 from fastapi import FastAPI, status
 from fastapi import WebSocket
-from app.routers import categories, products, users, reviews,cart,orders,payments,newsletter,favorites
+from app.routers import categories, products, users, reviews, cart, orders, payments, newsletter, favorites, review_replies
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -66,6 +66,8 @@ app.include_router(cart.router)
 app.include_router(orders.router)
 app.include_router(users.router)
 app.include_router(reviews.router)
+app.include_router(review_replies.router)
+
 app.include_router(payments.router)
 app.include_router(newsletter.router)
 app.include_router(favorites.router)

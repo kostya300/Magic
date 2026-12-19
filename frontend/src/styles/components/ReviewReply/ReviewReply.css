@@ -1,0 +1,134 @@
+/* D:\Games\FASTAPI\frontend\src\styles\components\ReviewReply\ReviewReply.css */
+
+.rr-wrapper {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+
+/* Кнопка ответа */
+.rr-reply-btn {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 0.2s;
+}
+
+.rr-reply-btn-main {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.rr-reply-btn-main:hover {
+  background: #e5e7eb;
+}
+
+.rr-reply-btn-submit {
+  background: #4f8ef7;
+  color: white;
+}
+
+.rr-reply-btn-submit:hover {
+  background: #3b7dd8;
+}
+
+.rr-reply-btn-submit:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
+}
+
+.rr-reply-btn-cancel {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.rr-reply-btn-cancel:hover {
+  background: #d1d5db;
+}
+
+/* Форма ответа */
+.rr-reply-form {
+  margin-bottom: 16px;
+  padding: 16px;
+  background: #f9fafb;
+  border-radius: 8px;
+  border: 1px solid #e5e7eb;
+}
+
+.rr-reply-error {
+  color: #ef4444;
+  font-size: 13px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: #fef2f2;
+  border-radius: 4px;
+}
+
+.rr-reply-textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 14px;
+  resize: vertical;
+  margin-bottom: 12px;
+  transition: border-color 0.2s;
+}
+
+.rr-reply-textarea:focus {
+  outline: none;
+  border-color: #4f8ef7;
+  box-shadow: 0 0 0 3px rgba(79, 142, 247, 0.1);
+}
+
+.rr-reply-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* Список ответов */
+.rr-replies-list {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rr-reply-card {
+  padding: 12px;
+  background: #f9fafb;
+  border-radius: 8px;
+  border-left: 3px solid #4f8ef7;
+}
+
+.rr-reply-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.rr-reply-author {
+  font-weight: 600;
+  color: #111827;
+  font-size: 14px;
+  margin: 0;
+}
+
+.rr-reply-date {
+  color: #6b7280;
+  font-size: 12px;
+  margin: 2px 0 0 0;
+}
+
+.rr-reply-text {
+  color: #374151;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0;
+  white-space: pre-wrap;
+}

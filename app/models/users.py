@@ -28,3 +28,6 @@ class User(Base):
     review_likes: Mapped[list["ReviewLike"]] = relationship(
         "ReviewLike", back_populates="user", cascade="all, delete-orphan"
     )
+    replies: Mapped[list["ReviewReply"]] = relationship(
+        "ReviewReply", back_populates="user", cascade="all, delete-orphan"
+    )
