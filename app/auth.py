@@ -34,19 +34,20 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 def create_access_token(data: dict):
     """
-        Создаёт JWT с payload (sub, role, id, exp).
+        Создаёт JWT с payload (sub, role, id, exp, iss, aud).
     """
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
+    to_encode.update({"exp": expire, "iss": "mrstore", "aud": "mrstore-api"})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
 def create_refresh_token(data: dict):
     """
     Создаёт рефреш-токен с длительным сроком действия.
     """
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + timedelta(days=REFRESH_TOKEN_EXPIRE_DAYS)
-    to_encode.update({"exp": expire})
+    to_encode.update({"exp": expire, "iss": "mrstore", "aud": "mrstore-api"})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession = Depends(get_async_db)):
@@ -56,11 +57,24 @@ async def get_current_user(token: str = Depends(oauth2_scheme), db: AsyncSession
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], audience="mrstore-api", issuer="mrstore")
         email: str = payload.get("sub")
         if email is None:
             logger.warning(f"Невалидный токен: отсутствует sub")
             raise credentials_exception
+    except jwt.ExpiredSignatureError:
+        logger.warning("Невалидный токен: истёк срок действия")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token expired. Please login again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    except jwt.InvalidIssuerError:
+        logger.warning("Невалидный токен: неверный issuer")
+        raise credentials_exception
+    except jwt.InvalidAudienceError:
+        logger.warning("Невалидный токен: неверный audience")
+        raise credentials_exception
     except jwt.PyJWTError:
         logger.warning("Невалидный токен: ошибка декодирования JWT")
         raise credentials_exception
@@ -119,7 +133,7 @@ async def get_optional_current_user(
         return None
 
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], audience="mrstore-api", issuer="mrstore")
         email: str = payload.get("sub")
         if email is None:
             return None

@@ -36,6 +36,12 @@ export const refreshAccessToken = async () => {
 
         const data = await response.json();
         localStorage.setItem('access_token', data.access_token);
+        
+        // Если бэкенд возвращает новы�� refresh_token — обновляем
+        if (data.refresh_token) {
+            localStorage.setItem('refresh_token', data.refresh_token);
+        }
+        
         return true;
     } catch (error) {
         console.error('Token refresh failed:', error);
@@ -46,12 +52,14 @@ export const refreshAccessToken = async () => {
 
 // Обёртка над fetch с автоматическим рефрешем токена
 export const authFetch = async (url, options = {}) => {
-    // Добавляем заголовок авторизации, если есть токен
     const token = localStorage.getItem('access_token');
+    
+    // Добавляем заголовок авторизации, если есть токен
     if (token && !options.headers?.Authorization) {
         options.headers = {
             ...options.headers,
-            Authorization: `Bearer ${token}`
+            Authorization: `Bearer ${token}`,
+            'Content-Type': options.headers?.['Content-Type'] || 'application/json'
         };
     }
 
@@ -65,9 +73,14 @@ export const authFetch = async (url, options = {}) => {
             const newToken = localStorage.getItem('access_token');
             options.headers = {
                 ...options.headers,
-                Authorization: `Bearer ${newToken}`
+                Authorization: `Bearer ${newToken}`,
+                'Content-Type': options.headers?.['Content-Type'] || 'application/json'
             };
             response = await fetch(url, options);
+        } else {
+            // Refresh не удался — очищаем токены и перенаправляем
+            clearAuthTokens();
+            window.location.replace('/login');
         }
     }
 

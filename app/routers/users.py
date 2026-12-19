@@ -1,6 +1,5 @@
 
 
-import json
 import jwt
 import time
 from collections import defaultdict
@@ -32,7 +31,7 @@ from app.auth import (
     get_current_user,
     get_current_seller,
 )
-from app.cache import cache_invalidate_user, get_redis_client
+from app.cache import cache_invalidate_user
 from loguru import logger
 
 # Защита от брутфорса: email -> список timestamp неудачных попыток
@@ -480,6 +479,12 @@ async def refresh_token(request: RefreshTokenRequest = Body(...), db: AsyncSessi
         email: str = payload.get("sub")
         if email is None:
             raise credentials_exception
+    except jwt.ExpiredSignatureError:
+        # Refresh token истёк — нужно перезайти
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token expired. Please login again."
+        )
     except jwt.PyJWTError:
         raise credentials_exception
 
@@ -492,8 +497,15 @@ async def refresh_token(request: RefreshTokenRequest = Body(...), db: AsyncSessi
 
     logger.info(f"Обновление токена: {email}")
 
+    # Генерируем новые access И refresh токены
     access_token = create_access_token(data={"sub": user.email, "role": user.role, "id": user.id})
-    return {"access_token": access_token, "token_type": "bearer"}
+    new_refresh_token = create_refresh_token(data={"sub": user.email, "role": user.role, "id": user.id})
+    
+    return {
+        "access_token": access_token,
+        "refresh_token": new_refresh_token,
+        "token_type": "bearer"
+    }
 
 
 @router.get("/me", response_model=UserWithToken)
@@ -643,17 +655,11 @@ async def forgot_password(
     # Генерируем безопасный токен
     reset_token = secrets.token_urlsafe(32)
     
-    # Сохраняем токен в Redis с TTL
-    token_data = {
+    # Сохраняем токен с истечением
+    _reset_tokens[reset_token] = {
         "email": email,
-        "expires": datetime.utcnow().isoformat()
+        "expires": datetime.utcnow() + RESET_TOKEN_EXPIRY
     }
-    r = await get_redis_client()
-    await r.setex(
-        f"reset:{reset_token}",
-        int(RESET_TOKEN_EXPIRY.total_seconds()),
-        json.dumps(token_data)
-    )
     
     # Обновляем timestamp запроса
     _reset_request_tracker[email] = current_time
@@ -689,22 +695,19 @@ async def reset_password(
     """
     token = request_data.token
     
-    # Проверяем существование токена в Redis
-    r = await get_redis_client()
-    token_json = await r.get(f"reset:{token}")
-    if not token_json:
+    # Проверяем существование токена
+    if token not in _reset_tokens:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Недействительный токен. Запросите новый"
         )
     
-    token_data = json.loads(token_json)
+    token_data = _reset_tokens[token]
     
     # Проверяем срок действия токена
-    expires = datetime.fromisoformat(token_data["expires"])
-    if datetime.utcnow() > expires:
+    if datetime.utcnow() > token_data["expires"]:
         # Удаляем просроченный токен
-        await r.delete(f"reset:{token}")
+        del _reset_tokens[token]
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Токен истёк. Запросите новый"
@@ -732,7 +735,7 @@ async def reset_password(
     await db.commit()
     
     # Удаляем токен (одноразовый)
-    await r.delete(f"reset:{token}")
+    del _reset_tokens[token]
     
     # Очищаем cooldown
     if email in _reset_request_tracker:
